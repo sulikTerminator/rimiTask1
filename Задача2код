@@ -1,0 +1,209 @@
+#include <algorithm>
+#include <iostream>
+#include <random>
+#include <string>
+#include <vector>
+using namespace std;
+
+struct Artist {
+    string name;
+};
+
+struct Album {
+    string title;
+    Artist artist;
+};
+
+// Дата выхода записана числом в формате ГГГГММДД.
+struct Track {
+    string title;
+    Album album;
+    string genre;
+    int date;
+};
+
+// Плейлист хранит копии вложенных списков.
+class Playlist {
+    string name;
+    vector<Track> tracks;
+    vector<Playlist> children;
+
+public:
+    Playlist(string title) : name(title) {}
+
+    void addTrack(const Track& track) {
+        tracks.push_back(track);
+    }
+
+    void addPlaylist(const Playlist& list) {
+        children.push_back(list);
+    }
+
+    vector<Track> getTracks() const {
+        vector<Track> result = tracks;
+        for (const auto& child : children) {
+            vector<Track> part = child.getTracks();
+            result.insert(result.end(), part.begin(), part.end());
+        }
+        return result;
+    }
+
+    void show() const {
+        cout << "\nПлейлист «" << name << "»\n";
+        for (const auto& t : getTracks())
+            cout << t.album.artist.name << " — " << t.title << "\n";
+    }
+};
+
+Playlist byGenre(const vector<Track>& library, string genre, int today) {
+    Playlist result(genre + " за последние 12 месяцев");
+    // Учитываем даты после аналогичной даты прошлого года и до сегодня.
+    for (const auto& t : library) {
+        if (t.genre == genre && t.date > today - 10000 && t.date <= today)
+            result.addTrack(t);
+    }
+    return result;
+}
+
+struct User {
+    string name;
+    bool premium;
+};
+
+enum Mode { Sequential, Random, Repeat, Smart };
+
+class Player {
+    User user;
+    Mode mode = Sequential;
+    vector<Track> queue;
+    vector<Track> history;
+    mt19937 generator{random_device{}()};
+
+    int chooseTrack() {
+        if (mode == Sequential || mode == Repeat)
+            return 0;
+
+        vector<int> options;
+        for (int i = 0; i < (int)queue.size(); i++) {
+            // Умный режим по возможности меняет исполнителя.
+            if (mode == Smart && !history.empty() &&
+                queue[i].album.artist.name == history.back().album.artist.name)
+                continue;
+            options.push_back(i);
+        }
+
+        // Если остался один исполнитель, выбираем из всей очереди.
+        if (options.empty()) {
+            for (int i = 0; i < (int)queue.size(); i++)
+                options.push_back(i);
+        }
+        uniform_int_distribution<int> pick(0, (int)options.size() - 1);
+        return options[pick(generator)];
+    }
+
+public:
+    Player(User owner) : user(owner) {}
+
+    void addToQueue(const Track& track) {
+        if (!user.premium && queue.size() >= 5) {
+            cout << user.name << ": в бесплатной очереди максимум 5 треков.\n";
+            return;
+        }
+        queue.push_back(track);
+    }
+
+    void addPlaylist(const Playlist& list) {
+        for (const auto& track : list.getTracks())
+            addToQueue(track);
+    }
+
+    void setMode(Mode newMode) {
+        if (!user.premium && newMode == Smart) {
+            cout << "Умный шаффл доступен с премиум-подпиской.\n";
+            return;
+        }
+        mode = newMode;
+    }
+
+    void playNext() {
+        if (mode == Repeat && !history.empty()) {
+            Track last = history.back();
+            history.push_back(last);
+        } else {
+            if (queue.empty()) {
+                cout << "Очередь пуста.\n";
+                return;
+            }
+            int index = chooseTrack();
+            history.push_back(queue[index]);
+            queue.erase(queue.begin() + index);
+        }
+
+        const Track& t = history.back();
+        cout << "Сейчас играет: " << t.album.artist.name << " — "
+             << t.title << " (" << t.album.title << ")\n";
+    }
+
+    void showQueue() const {
+        cout << "\nОсталось в очереди: " << queue.size() << "\n";
+        for (const auto& t : queue)
+            cout << "- " << t.title << "\n";
+    }
+
+    void showHistory() const {
+        cout << "\nИстория пользователя " << user.name << "\n";
+        for (const auto& t : history)
+            cout << "- " << t.title << "\n";
+    }
+};
+
+int main() {
+    // Условные названия и фиксированная дата для демонстрации.
+    Artist a{"Север"}, b{"Маяк"}, c{"Орбита"};
+    Album first{"Город", a}, second{"Берег", b}, third{"Космос", c};
+    vector<Track> library = {
+        {"Рассвет", first, "Рок", 20260501},
+        {"Мосты", first, "Рок", 20260501},
+        {"Волны", second, "Поп", 20260210},
+        {"Прибой", second, "Поп", 20260210},
+        {"Полёт", third, "Рок", 20230201},
+        {"Звёзды", third, "Рок", 20230201}
+    };
+
+    Playlist morning("Утро"), evening("Вечер");
+    for (int i = 0; i < 3; i++)
+        morning.addTrack(library[i]);
+    for (int i = 3; i < 6; i++)
+        evening.addTrack(library[i]);
+
+    Playlist day("На весь день");
+    day.addPlaylist(morning);
+    day.addPlaylist(evening);
+    day.show();
+    Playlist recent = byGenre(library, "Рок", 20261219);
+    recent.show();
+
+    cout << "\nБесплатный пользователь\n";
+    Player guest({"Али", false});
+    guest.addPlaylist(day);
+    guest.setMode(Smart);
+    guest.showQueue();
+
+    cout << "\nПремиум-пользователь\n";
+    Player player({"Сулейман", true});
+    player.addPlaylist(day);
+    cout << "По порядку\n";
+    player.playNext();
+    cout << "Повтор\n";
+    player.setMode(Repeat);
+    player.playNext();
+    cout << "Умный шаффл\n";
+    player.setMode(Smart);
+    player.playNext();
+    cout << "Случайный выбор\n";
+    player.setMode(Random);
+    player.playNext();
+    player.showQueue();
+    player.showHistory();
+    return 0;
+}

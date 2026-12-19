@@ -1,0 +1,187 @@
+#include <algorithm>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+using namespace std;
+
+struct Anthill {
+    int food = 25;
+    int materials = 0;
+    int rooms = 1;
+    int babies = 0;
+};
+
+struct Environment {
+    bool rain = false;
+    int enemies = 0;
+    int trail = 0; // Сила феромонного следа к источнику еды
+
+    void newDay(int day) {
+        rain = (day % 3 == 0);
+        enemies = (day % 4 == 0) ? 2 : 0;
+        int loss = rain ? 3 : 1;
+        trail = max(0, trail - loss);
+        cout << (rain ? "Дождь" : "Ясно")
+             << ". Врагов: " << enemies << "\n";
+    }
+};
+
+class Ant {
+protected:
+    string role;
+    int age;
+    int maxAge;
+    bool alive = true;
+
+public:
+    Ant(string name, int days, int limit)
+        : role(name), age(days), maxAge(limit) {}
+
+    virtual ~Ant() = default;
+    virtual void work(Anthill& home, Environment& world) = 0;
+
+    bool isAlive() const {
+        return alive;
+    }
+
+    void liveDay(Anthill& home, Environment& world) {
+        age++;
+        if (age > maxAge || home.food == 0) {
+            alive = false;
+            cout << role << (age > maxAge ? " погиб от старости.\n"
+                                          : " погиб от голода.\n");
+            return;
+        }
+        home.food--;
+
+        if (age < 2) {
+            cout << role << " пока растёт.\n";
+            return;
+        }
+        if (age == 2)
+            cout << role << " повзрослел.\n";
+        work(home, world);
+    }
+};
+
+class Scout : public Ant {
+public:
+    Scout() : Ant("Разведчик", 2, 20) {}
+
+    void work(Anthill&, Environment& world) override {
+        if (world.rain) {
+            cout << "Разведчик пережидает дождь.\n";
+            return;
+        }
+        if (world.trail == 0) {
+            world.trail = 3;
+            cout << "Разведчик нашёл еду и оставил след.\n";
+        } else {
+            cout << "Разведчик проверяет окрестности.\n";
+        }
+    }
+};
+
+class Worker : public Ant {
+public:
+    Worker(int age = 0) : Ant("Рабочий", age, 10) {}
+
+    void work(Anthill& home, Environment& world) override {
+        if (world.trail > 0) {
+            home.food += 5;
+            cout << "Рабочий принёс 5 единиц еды по следу.\n";
+        } else {
+            home.materials += 2;
+            cout << "Рабочий собрал 2 единицы материалов.\n";
+        }
+
+        if (home.materials >= 4) {
+            home.materials -= 4;
+            home.rooms++;
+            cout << "Рабочий построил новую камеру.\n";
+        }
+    }
+};
+
+class Soldier : public Ant {
+public:
+    Soldier() : Ant("Солдат", 2, 18) {}
+
+    void work(Anthill&, Environment& world) override {
+        if (world.enemies > 0) {
+            world.enemies--;
+            cout << "Солдат остановил одного врага.\n";
+        } else {
+            cout << "Солдат охраняет вход.\n";
+        }
+    }
+};
+
+class Queen : public Ant {
+public:
+    Queen() : Ant("Матка", 2, 30) {}
+
+    void work(Anthill& home, Environment&) override {
+        if (age % 3 == 0 && home.food >= 8) {
+            home.food -= 3;
+            home.babies++;
+            cout << "Родился новый рабочий.\n";
+        }
+    }
+};
+
+class Farm {
+    Anthill home;
+    Environment world;
+    vector<shared_ptr<Ant>> ants;
+
+public:
+    Farm() {
+        ants.push_back(make_shared<Scout>());
+        ants.push_back(make_shared<Soldier>());
+        ants.push_back(make_shared<Worker>(2));
+        ants.push_back(make_shared<Worker>(2));
+        ants.push_back(make_shared<Queen>());
+    }
+
+    void simulateDay(int day) {
+        cout << "\n=== День " << day << " ===\n";
+        world.newDay(day);
+
+        // Каждый муравей выполняет задачу своей роли.
+        for (auto& ant : ants)
+            ant->liveDay(home, world);
+
+        // Враги, прошедшие защиту, уносят часть еды.
+        if (world.enemies > 0) {
+            int stolen = min(home.food, world.enemies * 3);
+            home.food -= stolen;
+            cout << "Враги забрали еды: " << stolen << "\n";
+        }
+
+        // Изменяем размер вектора только после обхода.
+        for (int i = (int)ants.size() - 1; i >= 0; i--) {
+            if (!ants[i]->isAlive())
+                ants.erase(ants.begin() + i);
+        }
+
+        while (home.babies > 0) {
+            ants.push_back(make_shared<Worker>());
+            home.babies--;
+        }
+
+        cout << "Муравьёв: " << ants.size()
+             << ", еды: " << home.food
+             << ", материалов: " << home.materials
+             << ", камер: " << home.rooms
+             << ", сила следа: " << world.trail << "\n";
+    }
+};
+
+int main() {
+    Farm farm;
+    for (int day = 1; day <= 12; day++)
+        farm.simulateDay(day);
+    return 0;
+}
